@@ -17,9 +17,9 @@ export const onLogSev = (fn) => {
     return () => window.removeEventListener(EVT, fn);
 };
 
-// severity of a log row: importance (mock and backend rows), else the type column
+// severity of a log row: type column, else importance (mock and backend rows)
 export const logSeverity = (l) => {
-    const s = String(l.importance || l.type || '').toLowerCase();
+    const s = String(l.type || l.importance || '').toLowerCase();
     return s === 'error' || s === 'warning' ? s : 'info';
 };
 
