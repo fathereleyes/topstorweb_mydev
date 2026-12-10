@@ -78,7 +78,7 @@ const QHomeFolders = () => {
                 Myname: 'mezo',
                 size: `${formData.size}G`,
                 owner: poolObj.owner,
-                active: 'Yes',
+                active: 'active', // the share starts only for 'active' (cifs.py); 'Yes' made a home without a share container (test 655 step 2)
             };
 
             // the backend answers 200 with error + message when it refuses (test 655 step 2): show it, keep the form
