@@ -72,12 +72,13 @@ const QUsers = () => {
                 if (outcome === 'skipped') skipped += 1; else done += 1;
             } catch (err) {
                 console.error(`${label} failed for ${name}`, err);
-                failed.push(name);
+                // a refusal of the server carries its reason (err.refused); an HTTP error (404, 500, no answer) says so
+                failed.push(err?.refused ? `${name}: ${err.refused}` : `${name}: ${err?.response?.status ? `HTTP ${err.response.status}` : 'no answer from the server'}`);
             }
         }
         await loadData();
-        setQueueStatus(`${label}: ${done} done${skipped ? `, ${skipped} skipped (no home folder)` : ''}${failed.length ? `, ${failed.length} failed (${failed.join(', ')})` : ''}`);
-        setTimeout(() => setQueueStatus(''), 8000);
+        setQueueStatus(`${label}: ${done} done${skipped ? `, ${skipped} skipped (no home folder)` : ''}${failed.length ? `, ${failed.length} failed (${failed.join('; ')})` : ''}`);
+        setTimeout(() => setQueueStatus(''), failed.length ? 20000 : 8000);
     };
 
     // Submit of the users list: one request per changed user, one after the other.
@@ -109,7 +110,15 @@ const QUsers = () => {
                     const fields = {};
                     if (change.address !== undefined) { fields.HomeAddress = change.address; fields.HomeSubnet = change.subnet; }
                     if (change.quota !== undefined) fields.Volsize = change.quota;
-                    await changeUserHome(name, fields);
+                    // the backend answers 200 with response 'error' + message when it refuses (test 655 step 4b): the row
+                    // fails and keeps its old values (no optimistic update)
+                    const res = await changeUserHome(name, fields);
+                    const reply = res?.data || {};
+                    if (reply.response === 'error' || reply.response === 'baduser' || reply.error) {
+                        const refusal = new Error('refused');
+                        refusal.refused = reply.message || reply.error || String(reply.response);
+                        throw refusal;
+                    }
                     handleUpdateUser(name, fields); // shown at once; the next load of the list brings the server's value
                     applied = true;
                 }

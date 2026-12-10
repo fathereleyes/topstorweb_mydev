@@ -81,7 +81,14 @@ const QHomeFolders = () => {
                 active: 'Yes',
             };
 
-            await createVolume(payload);
+            // the backend answers 200 with error + message when it refuses (test 655 step 2): show it, keep the form
+            const res = await createVolume(payload);
+            const reply = res?.data || {};
+            if (reply.error || String(reply.response || '').startsWith('rejected') || reply.response === 'error') {
+                setError(`Home folder for ${userObj.text} was not created: ${reply.message || String(reply.response || reply.error).replace(/^rejected:\s*/, '')}`);
+                return;
+            }
+            setError(null);
             setFormData({
                 pool: '',
                 userIndex: '',
@@ -98,32 +105,45 @@ const QHomeFolders = () => {
         }
     };
 
-    // the list collects the edits (address, groups, deletion); Submit sends them, one call per changed volume
+    // the list collects the edits (address, groups, deletion); Submit sends them, one call per changed volume, and says per row
+    // what failed: an HTTP error or a refusal in the answer (response 'error' / an error field, test 655 step 4)
+    const [queueStatus, setQueueStatus] = useState('');
     const handleSubmit = async (pending) => {
         const names = Object.keys(pending);
         const removing = names.filter((n) => pending[n].remove);
         if (removing.length > 0 && !window.confirm(`Delete ${removing.length} volume${removing.length === 1 ? '' : 's'}: ${removing.map((n) => n.split('_')[0]).join(', ')}?`)) return false;
-        try {
-            for (const name of names) {
-                const p = pending[name];
-                if (p.remove) {
-                    await deleteVolume({ name, type: 'HOME', user: 'mezo' });
-                } else {
-                    await updateVolume({
+        let done = 0;
+        const failed = [];
+        for (const name of names) {
+            const p = pending[name];
+            const short = name.split('_')[0];
+            setQueueStatus(`Submitting: ${done + failed.length + 1} of ${names.length} (${short})`);
+            try {
+                const res = p.remove
+                    ? await deleteVolume({ name, type: 'HOME', user: 'mezo' })
+                    : await updateVolume({
                         volume: name,
                         type: 'HOME',
                         ...(p.address !== undefined ? { ipaddress: p.address, Subnet: p.subnet } : {}),
                         ...(p.groups !== undefined ? { groups: p.groups } : {}),
                     });
+                const reply = res?.data || {};
+                if (reply.response === 'error' || reply.error) {
+                    failed.push(`${short}: ${reply.message || reply.error || 'refused'}`);
+                } else {
+                    done += 1;
                 }
+            } catch (err) {
+                console.error(`Home folder ${short} failed`, err);
+                failed.push(`${short}: no answer from the server`);
             }
-            loadData();
-            reloadCapacity();
-            return true;
-        } catch (err) {
-            setError("Failed to apply the changes");
-            return false;
         }
+        setQueueStatus(`Submitting: ${done} done${failed.length ? `, ${failed.length} failed (${failed.join('; ')})` : ''}`);
+        setError(failed.length ? `Not applied: ${failed.join('; ')}` : null);
+        setTimeout(() => setQueueStatus(''), 15000);
+        loadData();
+        reloadCapacity();
+        return failed.length === 0;
     };
 
     return (
@@ -243,7 +263,8 @@ const QHomeFolders = () => {
                         <div className="w-full">
                             <HomeFoldersList
                                 volumes={volumes}
-                                    onSubmit={handleSubmit}
+                                onSubmit={handleSubmit}
+                                queueStatus={queueStatus}
                             />
                         </div>
                     </div>

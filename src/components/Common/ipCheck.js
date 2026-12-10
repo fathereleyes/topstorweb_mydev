@@ -5,11 +5,13 @@
 //  - a CIFS share may share an address only with CIFS shares of the same context: the workgroup, or the same domain
 //    (one share container serves one workgroup or one domain), never with a NFS, home or iSCSI volume,
 //  - a home folder only with other home folders, an iSCSI LUN only with other LUNs (one portal).
-// volume.prot tells the kind: 'CIFS' (workgroup), 'CIFS_<domain>', 'HOME', 'NFS', 'ISCSI'.
+// volume.prot tells the kind: 'CIFS' (workgroup), 'CIFS_<domain>', 'HOME'/'HOMEE', 'NFS', 'ISCSI'.
 export const volumeContext = (vol) => {
     const prot = String(vol.prot || '');
     if (prot.startsWith('CIFS_')) return { kind: 'CIFS', domain: prot.slice(5).toLowerCase() };
     if (prot.startsWith('CIFS')) return { kind: 'CIFS', domain: '' };
+    // home folders carry prot 'HOMEE' (volumes/HOMEE/... in etcd): every HOME* is a home folder (test 655 step 3)
+    if (prot.startsWith('HOME')) return { kind: 'HOME', domain: '' };
     return { kind: prot, domain: '' };
 };
 
