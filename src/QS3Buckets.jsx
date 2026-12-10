@@ -15,6 +15,8 @@ const QS3Buckets = () => {
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState(null);
+    // QSD5.326 (test 657): the backend says whether an S3 service exists (s3available false = no S3/MinIO backend on this system)
+    const [s3Note, setS3Note] = useState(null);
 
     const [formData, setFormData] = useState({
         poolIndex: '',
@@ -34,26 +36,33 @@ const QS3Buckets = () => {
     }, []);
 
     const loadData = useCallback(async () => {
+        // QSD5.326 (test 657 step 1): pools and groups load independently of the S3 list, so one failing call no longer
+        // empties the Storage Pool dropdown
         try {
             setError(null);
-            const [volsRes, poolsRes, groupsRes, statsRes] = await Promise.all([
+            const [volsRes, poolsRes, groupsRes, statsRes] = await Promise.allSettled([
                 fetchVolumesInfo('S3'),
                 fetchPoolsInfo(),
                 fetchGroupList(),
-                fetchVolumeStats().catch(() => ({ data: {} }))
+                fetchVolumeStats()
             ]);
 
-            const loadedVolumes = volsRes.data.allvolumes || [];
-            setVolumes(loadedVolumes);
-            setPools(poolsRes.data.results || []);
-            setGroups(groupsRes.data.results || []);
-            setStats(statsRes.data);
+            if (poolsRes.status === 'fulfilled') setPools(poolsRes.value?.data?.results || []);
+            if (groupsRes.status === 'fulfilled') setGroups(groupsRes.value?.data?.results || []);
+            if (statsRes.status === 'fulfilled') setStats(statsRes.value?.data || {});
 
+            if (volsRes.status !== 'fulfilled') {
+                setS3Note(null);
+                setError('Failed to synchronize with buckets API');
+                return [];
+            }
+            const s3data = volsRes.value?.data || {};
+            const loadedVolumes = s3data.allvolumes || [];
+            setVolumes(loadedVolumes);
+            setS3Note(s3data.s3available === false
+                ? (s3data.message || 'S3 bucket service is not available on this system')
+                : null);
             return loadedVolumes;
-        } catch (err) {
-            console.error('Failed to load S3 bucket data', err);
-            setError('Failed to synchronize with buckets API');
-            return [];
         } finally {
             setLoading(false);
         }
@@ -137,9 +146,10 @@ const QS3Buckets = () => {
 
             const createRes = await createVolume(payload);
             const apiResponse = String(createRes?.data?.response || '').toLowerCase();
-            const apiError = String(createRes?.data?.error || createRes?.data?.message || '').trim();
+            const apiError = String(createRes?.data?.message || createRes?.data?.error || '').trim();
 
-            if (apiResponse.includes('baduser') || apiResponse.includes('fail') || apiResponse.includes('error')) {
+            if (apiResponse.includes('baduser') || apiResponse.includes('fail') || apiResponse.includes('error')
+                || apiResponse.includes('reject')) {
                 throw new Error(apiError || createRes?.data?.response || 'Failed to create S3 bucket volume');
             }
 
@@ -184,13 +194,18 @@ const QS3Buckets = () => {
 
             return;
         } catch (err) {
-            const message = err?.response?.data?.error || err?.response?.data?.message || err?.message || 'Failed to create S3 bucket volume';
+            // QSD5.326 (test 657 step 4): the failure toast always says what failed, then why; no row is added
+            const reason = String(err?.response?.data?.message || err?.response?.data?.error || err?.message || '').trim();
+            const message = reason && reason !== 'Failed to create S3 bucket volume'
+                ? `Failed to create S3 bucket volume: ${reason}`
+                : 'Failed to create S3 bucket volume';
             setError(message);
             showToast({
                 type: 'error',
                 title: 'S3 Buckets',
                 body: message,
             });
+            loadData();
         } finally {
             setSubmitting(false);
         }
@@ -229,6 +244,13 @@ const QS3Buckets = () => {
                             </div>
                         </div>
 
+                        {s3Note && (
+                            <div className="mt-6 flex items-center gap-2 rounded-lg border border-border bg-surface-muted px-4 py-3 text-sm text-gray-600">
+                                <Cloud size={16} />
+                                S3 not available: {s3Note}
+                            </div>
+                        )}
+
                         {error && (
                             <div className="mt-6 flex items-center gap-2 rounded-lg border border-danger-100 bg-danger-50 px-4 py-3 text-sm font-medium text-danger-600">
                                 <AlertTriangle size={16} />
@@ -246,7 +268,7 @@ const QS3Buckets = () => {
                                         <h3 className="text-base font-semibold text-gray-800">New Bucket Volume</h3>
                                     </div>
 
-                                <form onSubmit={handleCreate} className="space-y-5">
+                                <form onSubmit={handleCreate} noValidate className="space-y-5">
                                     <div className="grid grid-cols-2 gap-6">
                                         <Dropdown
                                             label="Storage Pool"

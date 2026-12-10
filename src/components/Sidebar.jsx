@@ -188,9 +188,9 @@ const Sidebar = ({ hasPriv }) => {
       >
         <a href="#/nodes" className="flex items-center" onClick={closeMobileSidebar} title="QuickStor">
           {collapsed ? (
-            <img src="dist/img/Quickstor icon.png" alt="QuickStor" className="h-12 w-auto object-contain" />
+            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-600 text-xl font-bold text-white">Q</span>
           ) : (
-            <img src="/dist/img/Quickstor logo.png" alt="QuickStor" className="h-20 w-auto object-contain" />
+            <span className="text-xl font-semibold tracking-tight text-gray-900">QuickStor</span>
           )}
         </a>
         <button

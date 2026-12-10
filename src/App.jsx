@@ -160,11 +160,10 @@ function App() {
     if (authChecking) {
         return (
             <div className="fixed inset-0 z-[10000] flex flex-col items-center justify-center bg-white/80 backdrop-blur-sm">
-                <img
-                    src="dist/img/Quickstor icon.png"
-                    alt="Loading"
-                    className="w-16 h-16 mb-4 animate-pulse"
-                />
+                <div
+                    aria-label="Loading"
+                    className="w-16 h-16 mb-4 animate-pulse flex items-center justify-center rounded-xl bg-brand-600 text-3xl font-bold text-white"
+                >Q</div>
                 <span className="text-gray-500 font-medium text-sm tracking-wide">Verifying session...</span>
             </div>
         );
