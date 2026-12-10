@@ -81,6 +81,8 @@ curl -sk "https://NODE:8443/api/v1/partners/partnerlist?token=$T"
 | `/volumes/snapshots/create` | `pool`, `volume`, `name`, `snapsel`, `receiver`, `owner` | create a snapshot / schedule |
 | `/volumes/snapshots/snaprollback`, `…/snapshotdel`, `…/perioddelete` | `name`, `owner` | roll back / delete / delete a schedule |
 
+iSCSI CHAP (`chapuser`, `chappas`): both or neither (neither = no CHAP). Allowed characters `A-Z a-z 0-9 . _ : @ -`; `chappas` 12-16 characters; anything else is refused with `"error": "invalid character"` (or `invalid length`) and nothing changes. On `/volumes/config`: `chappas` alone = new secret for the current user, `chapuser` alone = new user with the same secret, both empty = CHAP off. All LUNs of one portal address use one setting (only CHAP LUNs of one `chapuser`, or only LUNs without CHAP). The secret is never returned: the answers carry `chap: true/false` and `chapuser`.
+
 ## 6. Users, groups, tenants
 
 | Call | Params | Purpose |
