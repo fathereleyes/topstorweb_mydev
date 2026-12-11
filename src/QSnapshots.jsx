@@ -111,7 +111,14 @@ const QSnapshots = () => {
                 }
             }
 
-            await createSnapshot(payload);
+            const res = await createSnapshot(payload);
+            // QSD5.328 (test 660 step 5): the backend refuses e.g. a Once name that already exists on the volume
+            const reply = (res && res.data) || {};
+            if (reply.response === 'error') {
+                setError(reply.message || "Failed to create snapshot/period");
+                return;
+            }
+            setError(null);
 
             // Success reset
             if (activeTab === 'Once') setForms(prev => ({ ...prev, Once: { name: '' } }));
