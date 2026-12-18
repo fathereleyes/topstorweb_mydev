@@ -3,8 +3,8 @@ import React from 'react';
 /**
  * Shared network-field helpers.
  *  - IP fields   : placeholder xxx.xxx.xxx.xxx, text centred, validated as an IPv4 address.
- *  - host fields : (NTP server, DNS server, search ...) may hold a name; the IPv4 check runs only while the
- *                  value consists of digits and dots, as soon as there is a letter it does not run.
+ *  - host fields : (NTP server, DNS server, search ...) may hold a name: a value of digits and dots must be a valid
+ *                  IPv4 address, anything else a valid RFC 1123 host name (QSD5.334, test 672 step 3: 'ntp..bad' passed).
  *  - subnet      : whole number of 8, 16, 24 or 32 (the only valid values here), default 24.
  */
 export const IP_PLACEHOLDER = 'xxx.xxx.xxx.xxx';
@@ -17,11 +17,21 @@ export const isValidIPv4 = (value) => {
     return parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255);
 };
 
+/** RFC 1123 host name: at most 253 characters, dot-separated labels of 1-63 letters, digits or hyphens, a label neither
+ *  starts nor ends with a hyphen (so no empty label: no '..', no leading or trailing dot). */
+export const isValidHostName = (value) => {
+    const v = String(value ?? '').trim();
+    if (v === '' || v.length > 253) return false;
+    return v.split('.').every((label) => /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label));
+};
+
 /** '' when fine (or when the check does not apply), otherwise the message to show. */
 export const ipError = (value, { allowHost = false } = {}) => {
     const v = String(value ?? '').trim();
     if (v === '' || v === '_1') return '';
-    if (allowHost && !/^[0-9.]+$/.test(v)) return '';
+    if (allowHost && !/^[0-9.]+$/.test(v)) {
+        return isValidHostName(v) ? '' : 'Invalid name: use an IPv4 address or a host name (letters, digits, hyphens; parts separated by single dots)';
+    }
     return isValidIPv4(v) ? '' : 'Invalid IP address: use xxx.xxx.xxx.xxx with each part from 0 to 255';
 };
 

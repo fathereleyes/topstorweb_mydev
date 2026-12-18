@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { configHost, getHostConfig, getAllHostConfigs } from '../api/nodes';
 import ServerNode, { nodeLabel } from './Common/ServerNode';
 import { IpInput, SubnetInput, ipError } from './Common/NetFields';
@@ -88,6 +88,9 @@ const TIMEZONE_OPTIONS = [
     { city: 'Fiji', timeZoneId: '81', value: '12', label: '(GMT+12:00) Fiji, Kamchatka, Marshall Is.' },
 ];
 
+// the node, cluster and data port boxes; a port in two of them joins those boxes into one bond
+const DATA_PORT_BOXES = ['nmports', 'cmports', 'dports'];
+
 const decodeTimezoneLabel = (tzStr) => {
     if (!tzStr || tzStr === '-100') return '';
     try {
@@ -142,14 +145,6 @@ const RunningNodes = ({ hosts, allHosts, selectedHostName, onSelect, onRefresh }
     const [isExpanded, setIsExpanded] = useState(true);
     const [submitError, setSubmitError] = useState(null);
     const [availablePorts, setAvailablePorts] = useState([]);
-    const [bondInfo, setBondInfo] = useState({ bNode: 'bond 1', bCluster: 'bond 2', bData: 'bond 3', bInternet: 'bond 4' });
-
-    const nmportsRef = useRef(null);
-    const cmportsRef = useRef(null);
-    const dportsRef = useRef(null);
-    const iportsRef = useRef(null);
-    const tzRef = useRef(null);
-
     const selectedHostListItem = selectedHostName
         ? hosts.find(h => (h.name === selectedHostName || h.alias === selectedHostName))
         : null;
@@ -168,125 +163,6 @@ const RunningNodes = ({ hosts, allHosts, selectedHostName, onSelect, onRefresh }
 
     // Snapshot of original host data for change-detection on submit
     const [hostConfig, setHostConfig] = useState(null);
-
-    const computeBondInfo = useCallback(() => {
-        const $ = window.$;
-        if (!$ || !$.fn.select2) return;
-
-        const nmVal = ($('#nmports').val() || []).sort().join(',');
-        const cmVal = ($('#cmports').val() || []).sort().join(',');
-        const dVal = ($('#dports').val() || []).sort().join(',');
-        const iVal = ($('#iports').val() || []).sort().join(',');
-
-        let bNode = 'bond 1';
-        let bCluster = (cmVal === nmVal && cmVal !== '') ? 'bond 1' : 'bond 2';
-        let bData;
-        if (dVal === nmVal && dVal !== '') bData = 'bond 1';
-        else if (dVal === cmVal && dVal !== '') bData = 'bond 2';
-        else bData = 'bond 3';
-
-        let bInternet;
-        if (iVal === nmVal && iVal !== '') bInternet = 'bond 1';
-        else if (iVal === cmVal && iVal !== '') bInternet = 'bond 2';
-        else if (iVal === dVal && iVal !== '') bInternet = 'bond 3';
-        else bInternet = 'bond 4';
-
-        setBondInfo({ bNode, bCluster, bData, bInternet });
-    }, []);
-
-    const setupPortExclusivity = useCallback(() => {
-        const $ = window.$;
-        if (!$ || !$.fn.select2) return;
-
-        $('#nmports, #cmports, #dports, #iports').off('select2:select select2:unselect');
-
-        const dataBondBoxes = ['nmports', 'cmports', 'dports'];
-
-        dataBondBoxes.forEach(function (currentId) {
-            $('#' + currentId).on('select2:select', function () {
-                const currentVals = $('#' + currentId).val() || [];
-
-                dataBondBoxes.forEach(function (otherId) {
-                    if (currentId === otherId) return;
-                    const otherVals = $('#' + otherId).val() || [];
-                    const hasOverlap = currentVals.some(p => otherVals.includes(p));
-
-                    if (hasOverlap) {
-                        const union = [...new Set([...currentVals, ...otherVals])];
-                        $('#' + otherId).val(union).trigger('change');
-                        if (union.length !== currentVals.length) {
-                            $('#' + currentId).val(union).trigger('change');
-                        }
-                    }
-                });
-                refreshIportsAvailability();
-                computeBondInfo();
-                syncPortsToReactState();
-            });
-        });
-
-        dataBondBoxes.forEach(function (currentId) {
-            $('#' + currentId).on('select2:unselect', function (e) {
-                const removedPort = e.params.data.id;
-
-                dataBondBoxes.forEach(function (otherId) {
-                    if (currentId === otherId) return;
-                    const otherVals = $('#' + otherId).val() || [];
-                    if (otherVals.includes(removedPort)) {
-                        const newOtherVals = otherVals.filter(p => p !== removedPort);
-                        $('#' + otherId).val(newOtherVals).trigger('change');
-                    }
-                });
-                refreshIportsAvailability();
-                computeBondInfo();
-                syncPortsToReactState();
-            });
-        });
-
-        $('#iports').on('select2:select select2:unselect', function () {
-            refreshIportsAvailability();
-            computeBondInfo();
-            syncPortsToReactState();
-        });
-
-        refreshIportsAvailability();
-    }, [computeBondInfo]);
-
-    const refreshIportsAvailability = () => {
-        const $ = window.$;
-        if (!$) return;
-
-        const dataPorts = new Set();
-        ['nmports', 'cmports', 'dports'].forEach(id => {
-            ($('#' + id).val() || []).forEach(p => dataPorts.add(p));
-        });
-
-        const iPorts = new Set($('#iports').val() || []);
-
-        $('#iports option').each(function () {
-            const port = $(this).val();
-            $(this).prop('disabled', dataPorts.has(port));
-        });
-
-        ['nmports', 'cmports', 'dports'].forEach(id => {
-            $('#' + id + ' option').each(function () {
-                const port = $(this).val();
-                $(this).prop('disabled', iPorts.has(port));
-            });
-        });
-    };
-
-    const syncPortsToReactState = () => {
-        const $ = window.$;
-        if (!$) return;
-        setFormData(prev => ({
-            ...prev,
-            nmports: $('#nmports').val() || [],
-            cmports: $('#cmports').val() || [],
-            dports: $('#dports').val() || [],
-            iports: $('#iports').val() || [],
-        }));
-    };
 
     // Ensure form is blanked for new config entries when a host is selected
     useEffect(() => {
@@ -364,72 +240,84 @@ const RunningNodes = ({ hosts, allHosts, selectedHostName, onSelect, onRefresh }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedHostName]);
 
-    useEffect(() => {
-        const $ = window.$;
-        if (!$) return;
-
-        if ($.fn.inputmask) {
-            $(".ipaddress").inputmask({ alias: "ip", placeholder: "xxx.xxx.xxx.xxx", showMaskOnHover: false, showMaskOnFocus: true });
-        }
-
-        const select2Options = { theme: 'bootstrap4', width: '100%' };
-        if ($.fn.select2) {
-            $(tzRef.current).select2(select2Options).on('change', (e) => {
-                const value = $(e.target).val();
-                setFormData(prev => ({ ...prev, tz: value }));
-            });
-        }
-
-        return () => {
-            if ($.fn.select2) {
-                try {
-                    if ($(tzRef.current).hasClass("select2-hidden-accessible")) {
-                        $(tzRef.current).select2('destroy');
-                    }
-                } catch (e) { /* ignore */ }
-            }
-        };
-    }, []);
-
-    useEffect(() => {
-        const $ = window.$;
-        if (!$ || !$.fn.select2) return;
-
-        const portData = availablePorts.map(p => ({ id: p, text: p }));
-
-        const portIds = ['nmports', 'cmports', 'dports', 'iports'];
-        portIds.forEach(id => {
-            const $el = $('#' + id);
-            try {
-                if ($el.hasClass("select2-hidden-accessible")) {
-                    $el.select2('destroy');
+    // QSD5.334 (test 672 step 1): the page loads no jQuery/select2, so the time zone and port boxes are plain React
+    // controlled selects. The port rules the select2 handlers had are kept here:
+    //  - a port picked in a data box (node, cluster, data) that another data box also has makes both boxes hold the union
+    //    (they become one bond); a port taken out of a data box leaves the other data boxes too;
+    //  - a port of a data box cannot be picked as an internet port and the other way round.
+    const handlePortsChange = (e) => {
+        const key = e.target.name;
+        const chosen = Array.from(e.target.selectedOptions || [], o => o.value);
+        setFormData(prev => {
+            const next = { ...prev, [key]: chosen };
+            if (!DATA_PORT_BOXES.includes(key)) return next;
+            const before = prev[key] || [];
+            const removed = before.filter(p => !chosen.includes(p));
+            const added = chosen.filter(p => !before.includes(p));
+            let current = chosen;
+            DATA_PORT_BOXES.forEach(other => {
+                if (other === key) return;
+                let otherVals = (next[other] || []).filter(p => !removed.includes(p));
+                if (added.length > 0 && current.some(p => otherVals.includes(p))) {
+                    const union = [...new Set([...current, ...otherVals])];
+                    otherVals = union;
+                    current = union;
                 }
-            } catch (e) { /* ignore */ }
-            $el.empty();
-            $el.select2({ data: portData, placeholder: 'Select ports', width: '100%', theme: 'bootstrap4' });
-        });
-
-        $('#nmports').val(formData.nmports).trigger('change.select2');
-        $('#cmports').val(formData.cmports).trigger('change.select2');
-        $('#dports').val(formData.dports).trigger('change.select2');
-        $('#iports').val(formData.iports).trigger('change.select2');
-
-        setupPortExclusivity();
-        computeBondInfo();
-        $(tzRef.current).val(formData.tz).trigger('change.select2');
-
-        return () => {
-            portIds.forEach(id => {
-                try {
-                    const $el = $('#' + id);
-                    if ($el.hasClass("select2-hidden-accessible")) {
-                        $el.select2('destroy');
-                    }
-                } catch (e) { /* ignore */ }
+                next[other] = otherVals;
             });
-        };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [availablePorts]);
+            next[key] = current;
+            return next;
+        });
+    };
+
+    const dataPortSet = useMemo(
+        () => new Set([...(formData.nmports || []), ...(formData.cmports || []), ...(formData.dports || [])]),
+        [formData.nmports, formData.cmports, formData.dports]
+    );
+    const internetPortSet = useMemo(() => new Set(formData.iports || []), [formData.iports]);
+    // the host's ports plus any port a box already holds, so a stored value is always shown
+    const portOptions = useMemo(
+        () => [...new Set([...availablePorts, ...(formData.nmports || []), ...(formData.cmports || []),
+            ...(formData.dports || []), ...(formData.iports || [])])],
+        [availablePorts, formData.nmports, formData.cmports, formData.dports, formData.iports]
+    );
+
+    const bondInfo = useMemo(() => {
+        const key = (vals) => [...(vals || [])].sort().join(',');
+        const nmVal = key(formData.nmports), cmVal = key(formData.cmports), dVal = key(formData.dports), iVal = key(formData.iports);
+        const bNode = 'bond 1';
+        const bCluster = (cmVal === nmVal && cmVal !== '') ? 'bond 1' : 'bond 2';
+        let bData;
+        if (dVal === nmVal && dVal !== '') bData = 'bond 1';
+        else if (dVal === cmVal && dVal !== '') bData = 'bond 2';
+        else bData = 'bond 3';
+        let bInternet;
+        if (iVal === nmVal && iVal !== '') bInternet = 'bond 1';
+        else if (iVal === cmVal && iVal !== '') bInternet = 'bond 2';
+        else if (iVal === dVal && iVal !== '') bInternet = 'bond 3';
+        else bInternet = 'bond 4';
+        return { bNode, bCluster, bData, bInternet };
+    }, [formData.nmports, formData.cmports, formData.dports, formData.iports]);
+
+    const renderPortSelect = (key) => (
+        <select
+            className="w-full px-2 py-1 border border-gray-200 rounded-lg text-sm text-gray-700 disabled:bg-gray-50 disabled:text-gray-400 runningnodes"
+            multiple
+            id={key}
+            name={key}
+            size={Math.min(4, Math.max(2, portOptions.length))}
+            value={formData[key] || []}
+            onChange={handlePortsChange}
+            disabled={!selectedHost}
+        >
+            {portOptions.map(p => (
+                <option key={p} value={p}
+                    disabled={key === 'iports' ? dataPortSet.has(p) : internetPortSet.has(p)}>
+                    {p}
+                </option>
+            ))}
+        </select>
+    );
 
     const handleChange = (e) => {
         const { name, value, type, checked } = e.target;
@@ -443,7 +331,8 @@ const RunningNodes = ({ hosts, allHosts, selectedHostName, onSelect, onRefresh }
     // any of the address fields holds something that is not a valid address -> Update stays disabled
     const hasNetError = [
         ipError(formData.ipaddr), ipError(formData.cluster), ipError(formData.gw),
-        ipError(formData.ntp, { allowHost: true }), ipError(formData.dnsname, { allowHost: true }), ipError(formData.dnssearch, { allowHost: true }),
+        ipError(formData.ntp, { allowHost: true }), ipError(formData.ntpName, { allowHost: true }),
+        ipError(formData.dnsname, { allowHost: true }), ipError(formData.dnssearch, { allowHost: true }),
     ].some(Boolean);
 
     const handleSubmit = async (e) => {
@@ -453,8 +342,6 @@ const RunningNodes = ({ hosts, allHosts, selectedHostName, onSelect, onRefresh }
             return;
         }
 
-        const $ = window.$;
-
         const looksLikeMaskPlaceholder = (s) => {
             if (s == null) return true;
             const v = String(s);
@@ -463,11 +350,8 @@ const RunningNodes = ({ hosts, allHosts, selectedHostName, onSelect, onRefresh }
             return false;
         };
 
-        const readField = (selector, fallback) => {
-            const dom = $ ? ($(selector).val() ?? '') : '';
-            const val = (dom !== '' ? dom : (fallback ?? ''));
-            return String(val);
-        };
+        // the form fields are React controlled inputs: their state is what the user sees (no jQuery on this page)
+        const readField = (selector, value) => String(value ?? '');
 
         const actAlias = readField('#BoxName', formData.alias);
         const actIpaddr = readField('#IPAddress', formData.ipaddr);
@@ -482,17 +366,18 @@ const RunningNodes = ({ hosts, allHosts, selectedHostName, onSelect, onRefresh }
 
         const netProblem = [
             ipError(actIpaddr), ipError(actCluster), ipError(actGw),
-            ipError(actNtp, { allowHost: true }), ipError(actDnsname, { allowHost: true }), ipError(actDnssearch, { allowHost: true }),
+            ipError(actNtp, { allowHost: true }), ipError(actNtpName, { allowHost: true }),
+            ipError(actDnsname, { allowHost: true }), ipError(actDnssearch, { allowHost: true }),
         ].find(Boolean);
         if (netProblem) {
             console.warn('Submit aborted:', netProblem);
             return;
         }
 
-        const currentNmports = $ ? ($('#nmports').val() || []) : formData.nmports;
-        const currentCmports = $ ? ($('#cmports').val() || []) : formData.cmports;
-        const currentDports = $ ? ($('#dports').val() || []) : formData.dports;
-        const currentIports = $ ? ($('#iports').val() || []) : formData.iports;
+        const currentNmports = formData.nmports;
+        const currentCmports = formData.cmports;
+        const currentDports = formData.dports;
+        const currentIports = formData.iports;
 
         let tochange = 0;
         const hostsubmit = {};
@@ -746,8 +631,7 @@ const RunningNodes = ({ hosts, allHosts, selectedHostName, onSelect, onRefresh }
                                         <span id="bNode" className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold uppercase tracking-wide whitespace-nowrap shrink-0">{bondInfo.bNode}</span>
                                     </div>
                                     <div className="w-72 shrink-0">
-                                        <select ref={nmportsRef} className="select2 multiple w-full runningnodes" multiple="multiple" id="nmports" name="nmports" data-placeholder="Select ports" disabled={!selectedHost}>
-                                        </select>
+                                        {renderPortSelect('nmports')}
                                     </div>
                                 </div>
                             </div>
@@ -762,8 +646,7 @@ const RunningNodes = ({ hosts, allHosts, selectedHostName, onSelect, onRefresh }
                                 </div>
                                 <div className="flex flex-wrap items-center gap-3">
                                     <div className="w-56">
-                                        <select ref={dportsRef} className="select2 multiple w-full runningnodes" multiple="multiple" id="dports" name="dports" data-placeholder="Select ports" disabled={!selectedHost}>
-                                        </select>
+                                        {renderPortSelect('dports')}
                                     </div>
                                 </div>
                             </div>
@@ -798,8 +681,7 @@ const RunningNodes = ({ hosts, allHosts, selectedHostName, onSelect, onRefresh }
                                         <span id="bCluster" className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold uppercase tracking-wide whitespace-nowrap shrink-0">{bondInfo.bCluster}</span>
                                     </div>
                                     <div className="w-72 shrink-0">
-                                        <select ref={cmportsRef} className="select2 multiple w-full runningnodes" multiple="multiple" id="cmports" name="cmports" data-placeholder="Select ports" disabled={!selectedHost}>
-                                        </select>
+                                        {renderPortSelect('cmports')}
                                     </div>
                                 </div>
                             </div>
@@ -811,7 +693,8 @@ const RunningNodes = ({ hosts, allHosts, selectedHostName, onSelect, onRefresh }
                                 </div>
                                 <div className="flex items-center gap-2 flex-nowrap">
                                     <div className="w-56 shrink-0">
-                                        <select ref={tzRef} className="select2 w-full runningnodes" id="TZ" name="tz" disabled={!selectedHost}>
+                                        <select className="w-full px-2 py-2 border border-gray-200 rounded-lg text-gray-700 disabled:bg-gray-50 disabled:text-gray-400 runningnodes" id="TZ" name="tz"
+                                            value={formData.tz} onChange={handleChange} disabled={!selectedHost}>
                                             {TIMEZONE_OPTIONS.map(opt => (
                                                 <option
                                                     key={opt.timeZoneId}
@@ -848,8 +731,7 @@ const RunningNodes = ({ hosts, allHosts, selectedHostName, onSelect, onRefresh }
                                         <label className="text-xs text-gray-500 whitespace-nowrap">Name</label>
                                         <span id="cNTPName" className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold uppercase tracking-wide truncate max-w-[11rem]">{selectedHost ? displayValue(hostConfig?.ntpName) : 'select a node...'}</span>
                                     </div>
-                                    <input
-                                        type="text"
+                                    <IpInput allowHost center={false}
                                         placeholder={(selectedHost && displayValue(hostConfig?.ntpName)) || 'not set'}
                                         className="w-56 px-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all outline-none text-gray-700 disabled:bg-gray-50 disabled:text-gray-400 runningnodes"
                                         id="NTPname"

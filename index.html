@@ -7,7 +7,8 @@
   <title>QuickStor - React</title>
   <link rel="icon" href="data:,">
   <!-- QSD5.326 (test 657): the legacy AdminLTE/jQuery/select2/fontawesome links were removed: the build ships none of
-       those files, so every page logged 404s (RunningNodes checks window.$ and works without them) -->
+       those files, so every page logged 404s. Nothing may depend on window.$ / select2: QSD5.334 (test 672) made the
+       RunningNodes time zone and port selects plain React controlled selects (before, they only worked through select2) -->
 
 </head>
 
