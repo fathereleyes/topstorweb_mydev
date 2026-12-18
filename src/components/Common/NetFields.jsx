@@ -5,6 +5,7 @@ import React from 'react';
  *  - IP fields   : placeholder xxx.xxx.xxx.xxx, text centred, validated as an IPv4 address.
  *  - host fields : (NTP server, DNS server, search ...) may hold a name: a value of digits and dots must be a valid
  *                  IPv4 address, anything else a valid RFC 1123 host name (QSD5.334, test 672 step 3: 'ntp..bad' passed).
+ *  - list fields : (DNS search) allowList: one or more RFC 1123 names separated by spaces or commas (QSD5.335, test 673).
  *  - subnet      : whole number of 8, 16, 24 or 32 (the only valid values here), default 24.
  */
 export const IP_PLACEHOLDER = 'xxx.xxx.xxx.xxx';
@@ -26,9 +27,14 @@ export const isValidHostName = (value) => {
 };
 
 /** '' when fine (or when the check does not apply), otherwise the message to show. */
-export const ipError = (value, { allowHost = false } = {}) => {
+export const ipError = (value, { allowHost = false, allowList = false } = {}) => {
     const v = String(value ?? '').trim();
     if (v === '' || v === '_1') return '';
+    if (allowList) {
+        const names = v.split(/[\s,]+/).filter(Boolean);
+        return names.length && names.every(isValidHostName)
+            ? '' : 'Invalid search list: domain names (letters, digits, hyphens; parts separated by single dots), separated by spaces or commas';
+    }
     if (allowHost && !/^[0-9.]+$/.test(v)) {
         return isValidHostName(v) ? '' : 'Invalid name: use an IPv4 address or a host name (letters, digits, hyphens; parts separated by single dots)';
     }
@@ -45,13 +51,13 @@ export const snapSubnet = (value) => {
 const errorClasses = '!border-danger-500 focus:!border-danger-600 focus:!ring-danger-100';
 
 /** Plain <input> for an IPv4 address (allowHost: a name is accepted too, see above). */
-export const IpInput = ({ value, onChange, className = '', allowHost = false, center = true, placeholder = IP_PLACEHOLDER, wrapperClassName = 'inline-block', ...rest }) => {
-    const error = ipError(value, { allowHost });
+export const IpInput = ({ value, onChange, className = '', allowHost = false, allowList = false, center = true, placeholder = IP_PLACEHOLDER, wrapperClassName = 'inline-block', ...rest }) => {
+    const error = ipError(value, { allowHost, allowList });
     return (
         <div className={wrapperClassName}>
             <input
                 type="text"
-                inputMode={allowHost ? 'text' : 'decimal'}
+                inputMode={allowHost || allowList ? 'text' : 'decimal'}
                 autoComplete="off"
                 spellCheck={false}
                 placeholder={placeholder}

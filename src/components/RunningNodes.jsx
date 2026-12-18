@@ -332,7 +332,7 @@ const RunningNodes = ({ hosts, allHosts, selectedHostName, onSelect, onRefresh }
     const hasNetError = [
         ipError(formData.ipaddr), ipError(formData.cluster), ipError(formData.gw),
         ipError(formData.ntp, { allowHost: true }), ipError(formData.ntpName, { allowHost: true }),
-        ipError(formData.dnsname, { allowHost: true }), ipError(formData.dnssearch, { allowHost: true }),
+        ipError(formData.dnsname, { allowHost: true }), ipError(formData.dnssearch, { allowList: true }),
     ].some(Boolean);
 
     const handleSubmit = async (e) => {
@@ -367,7 +367,7 @@ const RunningNodes = ({ hosts, allHosts, selectedHostName, onSelect, onRefresh }
         const netProblem = [
             ipError(actIpaddr), ipError(actCluster), ipError(actGw),
             ipError(actNtp, { allowHost: true }), ipError(actNtpName, { allowHost: true }),
-            ipError(actDnsname, { allowHost: true }), ipError(actDnssearch, { allowHost: true }),
+            ipError(actDnsname, { allowHost: true }), ipError(actDnssearch, { allowList: true }),
         ].find(Boolean);
         if (netProblem) {
             console.warn('Submit aborted:', netProblem);
@@ -768,7 +768,7 @@ const RunningNodes = ({ hosts, allHosts, selectedHostName, onSelect, onRefresh }
                                     <span id="cDNSSearch" className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold uppercase tracking-wide truncate max-w-[11rem]">{selectedHost ? displayValue(hostConfig?.dnssearch) : 'select a node...'}</span>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-3">
-                                    <IpInput allowHost center={false}
+                                    <IpInput allowList center={false}
                                         placeholder={(selectedHost && displayValue(hostConfig?.dnssearch)) || 'not set'}
                                         className="w-56 px-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all outline-none text-gray-700 disabled:bg-gray-50 disabled:text-gray-400 runningnodes"
                                         id="DNSsearch"
