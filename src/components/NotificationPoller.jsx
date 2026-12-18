@@ -45,13 +45,15 @@ const NotificationPoller = () => {
         }]);
     }, []);
 
-    // number of ActivePartners (hosts/allinfo -> active), refreshed every 3rd poll; null until the first answer
+    // number of LIVE partners (hosts/allinfo: active partners that are ready and not lost), refreshed every 3rd poll; null until
+    // the first answer.  A stopped member stays in ActivePartners (isinsync and its return depend on that) but is listed in
+    // 'lost', so a cluster running on one node counts 1 here and shows 'Single node' instead of a red sync alarm.
     const activeCount = useRef(null);
     const pollCount = useRef(0);
     const lastInsync = useRef('yes');
     const aliases = useRef({});   // host name -> alias, from hosts/allinfo
 
-    // one line only: a single node shows 'Single node' (blue led in the Navbar), a cluster shows its sync state
+    // one line only: a single live node shows 'Single node' (blue led in the Navbar) whatever isinsync is, a cluster shows its sync state
     const updateSyncStatus = (isInsync) => {
         const el = document.getElementById('syncStatus');
         if (!el) return;
@@ -83,8 +85,13 @@ const NotificationPoller = () => {
                 aliases.current = Object.fromEntries(Object.entries(all).map(([h, v]) => [h, typeof v?.alias === 'string' ? v.alias.trim() : '']));
             }
             if (Array.isArray(res?.data?.active)) {
-                const changed = activeCount.current !== res.data.active.length;
-                activeCount.current = res.data.active.length;
+                const names = (l) => (Array.isArray(l) ? l.map(h => (typeof h === 'string' ? h : h?.name)).filter(Boolean) : null);
+                const ready = names(res.data.ready);
+                const lost = names(res.data.lost) || [];
+                const live = names(res.data.active).filter(h => !lost.includes(h) && (!ready || ready.includes(h))).length;
+                const count = res.data.active.length === 1 ? 1 : live;
+                const changed = activeCount.current !== count;
+                activeCount.current = count;
                 if (changed) updateSyncStatus(lastInsync.current);
             }
         } catch (e) { /* keep the previous count */ }
