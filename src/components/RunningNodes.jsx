@@ -3,7 +3,7 @@ import { configHost, getHostConfig, getAllHostConfigs } from '../api/nodes';
 import ServerNode, { nodeLabel } from './Common/ServerNode';
 import { IpInput, SubnetInput, ipError } from './Common/NetFields';
 import Button from './Common/Button';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, AlertTriangle } from 'lucide-react';
 
 const TIMEZONE_OPTIONS = [
     { city: '0', timeZoneId: '-1', value: '-100', label: '-----------' },
@@ -140,6 +140,7 @@ const RunningNodes = ({ hosts, allHosts, selectedHostName, onSelect, onRefresh }
         configured: false
     });
     const [isExpanded, setIsExpanded] = useState(true);
+    const [submitError, setSubmitError] = useState(null);
     const [availablePorts, setAvailablePorts] = useState([]);
     const [bondInfo, setBondInfo] = useState({ bNode: 'bond 1', bCluster: 'bond 2', bData: 'bond 3', bInternet: 'bond 4' });
 
@@ -289,6 +290,7 @@ const RunningNodes = ({ hosts, allHosts, selectedHostName, onSelect, onRefresh }
 
     // Ensure form is blanked for new config entries when a host is selected
     useEffect(() => {
+        setSubmitError(null);
         if (!selectedHostName) {
             setFormData({
                 alias: '', ipaddr: '', ipaddrsubnet: 24,
@@ -497,6 +499,14 @@ const RunningNodes = ({ hosts, allHosts, selectedHostName, onSelect, onRefresh }
 
         // alias
         if (actAlias.length > 3 && !looksLikeMaskPlaceholder(actAlias) && actAlias !== hostConfig.alias) {
+            // QSD5.332 (test 670 step 5): an alias another node already has is refused (the backend refuses it too)
+            const wanted = actAlias.replace(/\s/g, '').toLowerCase();
+            const other = Object.entries(allHosts || {}).map(([key, h]) => ({ name: (h && h.name) || key, alias: h && h.alias }))
+                .find(h => h.name !== selectedHostName && String(h.alias || '').trim().toLowerCase() === wanted);
+            if (other) {
+                setSubmitError(`Name refused: ${actAlias} is already the name of node ${other.name}; choose another name`);
+                return;
+            }
             hostsubmit.alias = actAlias;
             tochange = 1;
         }
@@ -608,7 +618,13 @@ const RunningNodes = ({ hosts, allHosts, selectedHostName, onSelect, onRefresh }
             hostsubmit.user = 'mezo';
             hostsubmit.name = selectedHostName;
             try {
-                await configHost(hostsubmit);
+                const res = await configHost(hostsubmit);
+                const reply = (res && res.data) || {};
+                if (reply.response === 'error') {
+                    setSubmitError(reply.message || 'Failed to update node');
+                    return;
+                }
+                setSubmitError(null);
                 onRefresh();
             } catch (err) {
                 console.error("Failed to update node", err);
@@ -899,6 +915,13 @@ const RunningNodes = ({ hosts, allHosts, selectedHostName, onSelect, onRefresh }
                                 </div>
                             </div>
                             </div>
+
+                            {submitError && (
+                                <div id="runningnodes-error" className="flex items-center gap-2 rounded-lg border border-danger-100 bg-danger-50 px-4 py-3 text-sm font-medium text-danger-600">
+                                    <AlertTriangle size={16} />
+                                    <span>{submitError}</span>
+                                </div>
+                            )}
 
                             {/* Actions */}
                             <div className="pt-6 flex flex-col sm:flex-row gap-4 justify-between items-center border-t border-gray-100 mt-6">
