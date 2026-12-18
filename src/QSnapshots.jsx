@@ -141,7 +141,14 @@ const QSnapshots = () => {
     const handleRollback = async (name) => {
         if (!window.confirm(`Rollback volume to snapshot ${name}? THIS CANNOT BE UNDONE.`)) return;
         try {
-            await rollbackSnapshot(name);
+            const res = await rollbackSnapshot(name);
+            // QSD5.331 (test 665 step 6): the backend refuses the rollback of an iSCSI volume while an initiator is logged in
+            const reply = (res && res.data) || {};
+            if (reply.response === 'error') {
+                setError(reply.message || "Failed to rollback volume");
+                return;
+            }
+            setError(null);
             loadData();
         } catch (err) {
             setError("Failed to rollback volume");
