@@ -119,7 +119,10 @@ const NotificationPoller = () => {
         tbody.innerHTML = rows;
     };
 
+    const polling = useRef(false);      // QSD5.338: a tick is skipped while the previous poll has not answered
     const poll = useCallback(async () => {
+        if (polling.current) return;
+        polling.current = true;
         try {
             const res = await fetchNotification();
             const notif = res.data;
@@ -145,6 +148,8 @@ const NotificationPoller = () => {
             });
         } catch {
             // Silent — don't flood UI on transient network errors
+        } finally {
+            polling.current = false;
         }
     }, [addToast]);
 

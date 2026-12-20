@@ -4,8 +4,9 @@ export const fetchVolumesInfo = (type) => {
     return api.get(`api/v1/volumes/${type}/volumesinfo`);
 };
 
-export const fetchAllVolumesInfo = () => {
-    return api.get('api/v1/volumes/volumesinfo');
+export const fetchAllVolumesInfo = (cfg) => {
+    // cfg: optional axios settings (signal, timeout)
+    return api.get('api/v1/volumes/volumesinfo', cfg);
 };
 
 export const fetchGroupList = () => {

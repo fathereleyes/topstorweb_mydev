@@ -25,8 +25,9 @@ export const fetchSystemMetrics = () => {
     return api.get('api/v1/info/performance');
 };
 
-export const fetchPrometheusQuery = (query) => {
-    return api.get('prometheus/api/v1/query', { params: { query } });
+export const fetchPrometheusQuery = (query, cfg = {}) => {
+    // cfg: optional axios settings (signal, timeout)
+    return api.get('prometheus/api/v1/query', { ...cfg, params: { query } });
 };
 
 export const pingHeartbeat = () => {
@@ -39,7 +40,7 @@ export const fetchServiceSummary = () => {
     return api.get('api/v1/info/summary');
 };
 
-export const fetchPrometheusRange = (query, start, end, step) => {
+export const fetchPrometheusRange = (query, start, end, step, cfg = {}) => {
     // UI-side helper: one query_range call returns a whole window, so the page polls once per scrape interval
-    return api.get('prometheus/api/v1/query_range', { params: { query, start, end, step } });
+    return api.get('prometheus/api/v1/query_range', { ...cfg, params: { query, start, end, step } });
 };

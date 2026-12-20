@@ -1,7 +1,8 @@
 import api from './client';
 
-export const fetchAllHostsInfo = () => {
-    return api.get('api/v1/hosts/allinfo');
+export const fetchAllHostsInfo = (cfg) => {
+    // cfg: optional axios settings (signal, timeout)
+    return api.get('api/v1/hosts/allinfo', cfg);
 };
 
 export const evacuateHost = (name) => {

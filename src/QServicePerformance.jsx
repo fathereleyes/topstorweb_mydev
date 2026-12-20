@@ -5,6 +5,7 @@ import MetricCard from './components/MetricCard';
 import { fetchAllHostsInfo } from './api/nodes';
 import { fetchAllVolumesInfo } from './api/volumes';
 import { sampleRange, sampleTop, samplePools, sampleVols, isPromAnswer } from './performanceSample';
+import { batchQuery, splitAnswer } from './promBatch';
 
 // Same source and rule as the Nodes view (QNodes/ActiveNodes): members = hostsInfo.active, off = hostsInfo.lost
 const hostName = (h) => (h && typeof h === 'object' ? h.name : h);
@@ -42,6 +43,9 @@ const PartnersTorus = ({ total, ready }) => {
 // Polling: one refresh per Prometheus scrape interval (5 s, same as the Nodes view). Everything comes from
 // Prometheus (all nodes are scraped there) - no backend call and no telemetry heartbeat from this page.
 const REFRESH_MS = 5000;
+// QSD5.338: a request that has no answer after this long is dropped (the page keeps the values it shows) and the next round
+// follows REFRESH_MS later; so a slow answer can never pile up requests. Leaving the page aborts what is still running.
+const REQ_TIMEOUT_MS = 15000;
 const RANGES = [
     { id: '15m', label: '15 min', sec: 900 },
     { id: '1h', label: '1 hour', sec: 3600 },
@@ -83,6 +87,12 @@ const IQ = {
     vol: ['nread', 'nwritten', 'reads', 'writes'].map((m) => `sum by (dataset) (rate(node_zfs_zpool_dataset_${m}{instance=~".*:9100",dataset=~".+/.+"}[1m]))${m.startsWith('n') ? ' / 1048576' : ''}`),
     top: `topk(5, sum by (dataset) (rate(node_zfs_zpool_dataset_nread${NODE}[1m]) + rate(node_zfs_zpool_dataset_nwritten${NODE}[1m]))) / 1048576`,
 };
+
+// the instant queries of one round, sent as ONE request (promBatch.js); the per-volume ones keep their order rbw, wbw, rio, wio
+const IQ_ALL = { top: IQ.top, pools: IQ.pools, inv: IQ.inv, rbw: IQ.vol[0], wbw: IQ.vol[1], rio: IQ.vol[2], wio: IQ.vol[3] };
+const IQ_KEYS = Object.keys(IQ_ALL);
+const RQ_BATCH = batchQuery(RQ);
+const IQ_BATCH = batchQuery(IQ_ALL);
 
 const ipOf = (instance) => String(instance || '').replace(/:\d+$/, '');
 const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
@@ -267,6 +277,8 @@ const QServicePerformance = () => {
     const rangeRef = useRef(rangeId);
     rangeRef.current = rangeId;
     const timer = useRef(null);
+    const ctrl = useRef(null);          // AbortController of the running round
+    const liveRef = useRef(false);      // the page has shown real Prometheus data at least once
 
     const loadData = useCallback(async () => {
         if (!isMounted.current) return;
@@ -274,13 +286,24 @@ const QServicePerformance = () => {
         const end = Math.floor(Date.now() / 1000);
         const start = end - sec;
         const step = Math.max(5, Math.ceil(sec / 180 / 5) * 5);
+        const ac = new AbortController();
+        ctrl.current = ac;
+        const opt = { signal: ac.signal, timeout: REQ_TIMEOUT_MS };
         try {
             const keys = Object.keys(RQ);
             // Prometheus unreachable (no proxy route / request failed) -> sample data, flagged on the page
             const safe = (p) => p.catch(() => null);
-            let ranges = await Promise.all(keys.map((k) => safe(fetchPrometheusRange(RQ[k], start, end, step))));
-            let inst = await Promise.all([safe(fetchPrometheusQuery(IQ.top)), safe(fetchPrometheusQuery(IQ.pools)), safe(fetchPrometheusQuery(IQ.inv)), ...IQ.vol.map((q) => safe(fetchPrometheusQuery(q)))]);
-            const live = ranges.some(isPromAnswer);
+            // two requests per round: every range series in one, every instant value in the other, both at the same time
+            const [rangeRes, instRes] = await Promise.all([safe(fetchPrometheusRange(RQ_BATCH, start, end, step, opt)), safe(fetchPrometheusQuery(IQ_BATCH, opt))]);
+            if (!isMounted.current || ac.signal.aborted) return;
+            const live = isPromAnswer(rangeRes);
+            const rs = splitAnswer(rangeRes, keys);
+            const is = splitAnswer(instRes, IQ_KEYS);
+            let ranges = keys.map((k) => rs[k] || null);
+            let inst = IQ_KEYS.map((k) => is[k] || null);
+            // no answer this round (time-out, slow proxy) after real data was shown: keep the values on the page
+            if (!live && liveRef.current) return;
+            if (live) liveRef.current = true;
             if (!live) {
                 const insts = readyRef.current.map((n) => `${n.ip}:9100`);
                 ranges = keys.map((k) => sampleRange(k, start, end, step, insts));
@@ -338,7 +361,8 @@ const QServicePerformance = () => {
                 setError('Failed to sync performance telemetry');
             }
         } finally {
-            if (isMounted.current) {
+            if (ctrl.current === ac) ctrl.current = null;
+            if (isMounted.current && !ac.signal.aborted) {
                 setLoading(false);
                 timer.current = setTimeout(loadData, REFRESH_MS);
             }
@@ -352,7 +376,16 @@ const QServicePerformance = () => {
             if (isMounted.current) setSummary(res.data);
         }).catch(() => {});
 
-        const loadPartners = () => fetchAllHostsInfo().then(res => {
+        // QSD5.338: partners every 5 s and the volumes list every 30 s as before, but each next request starts only after the
+        // previous one has answered (setInterval piled up hosts/allinfo calls while the API was slow), with a time-out
+        const ac = new AbortController();
+        const opt = { signal: ac.signal, timeout: REQ_TIMEOUT_MS };
+        const timers = {};
+        const every = (name, fn, ms) => {
+            const run = () => fn().finally(() => { if (isMounted.current) timers[name] = setTimeout(run, ms); });
+            run();
+        };
+        const loadPartners = () => fetchAllHostsInfo(opt).then(res => {
             if (isMounted.current && res.data) {
                 setPartnerStats(countNodes(res.data));
                 // ready nodes (members minus lost) feed the sample data, so the per-node lines match the Running Partners count
@@ -368,23 +401,22 @@ const QServicePerformance = () => {
                 setHostNames(m);
             }
         }).catch(() => {});
-        const loadVolMeta = () => fetchAllVolumesInfo().then((res) => {
+        const loadVolMeta = () => fetchAllVolumesInfo(opt).then((res) => {
             const list = Array.isArray(res?.data?.allvolumes) ? res.data.allvolumes : [];
             volMetaRef.current = list;
             if (isMounted.current) setVolMeta(list);
         }).catch(() => {});
-        loadVolMeta();
-        const volInterval = setInterval(loadVolMeta, 30000);
-        loadPartners();
-        const partnerInterval = setInterval(loadPartners, 5000);
+        every('vol', loadVolMeta, 30000);
+        every('partners', loadPartners, 5000);
 
         loadData();
 
         return () => {
             isMounted.current = false;
             clearTimeout(timer.current);
-            clearInterval(partnerInterval);
-            clearInterval(volInterval);
+            Object.values(timers).forEach(clearTimeout);
+            ac.abort();
+            if (ctrl.current) ctrl.current.abort();
         };
     }, [loadData]);
 
@@ -393,6 +425,7 @@ const QServicePerformance = () => {
         setRangeId(id);
         rangeRef.current = id;
         clearTimeout(timer.current);
+        if (ctrl.current) ctrl.current.abort();     // the round still running asked for the old window
         loadData();
     };
 

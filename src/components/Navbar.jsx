@@ -71,7 +71,10 @@ const Navbar = ({ sectionTitle }) => {
     // so the number on a bell entry is exactly the number of rows the page shows after the click
     React.useEffect(() => {
         let alive = true;
+        let busy = false;       // QSD5.338: no new request while the previous one has not answered (a slow API piled them up)
         const load = () => {
+            if (busy) return;
+            busy = true;
             fetchLogs().then((res) => {
                 const rows = (res && res.data && res.data.alllogs) || [];
                 if (alive) {
@@ -81,7 +84,7 @@ const Navbar = ({ sectionTitle }) => {
                         logonfails: rows.filter((l) => matchesLogSev(l, 'failedlogon')).length,
                     });
                 }
-            }).catch(() => {});
+            }).catch(() => {}).finally(() => { busy = false; });
         };
         load();
         const timer = setInterval(load, 5000);
