@@ -51,15 +51,21 @@ const RANGES = [
 ];
 const NODE = '{instance=~".*:9100"}';
 const NODE_ARC = '{instance=~".*:9100"}';
+// Throughput = what is read from and written to the volumes: every I/O counts once, on the node that owns the pool. The disk counters
+// cannot say that: an I/O of a pool disk counts on the LUN and again on the disk behind it (and once per mirror leg), and node_exporter
+// gives no label that tells the OS disk, the disks and the LUNs apart (model, path and wwn are empty). A node without a pool shows 0.
+const volumeRate = (m) => `(sum by (instance) (rate(node_zfs_zpool_dataset_${m}{instance=~".*:9100",dataset=~".+/.+"}[1m])) or 0 * sum by (instance) (node_load1${NODE})) / 1048576`;
+// real disks and LUNs, without device mapper, optical, loop and zvol devices
+const DISKS = '{instance=~".*:9100",device!~"(dm-|sr|loop|zd|md).*"}';
 // every range query is "by (instance)": totals and averages are computed in the page, so the per-node table
 // and the cluster charts share the same data
 const RQ = {
     cpu: `100 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle",instance=~".*:9100"}[1m])) * 100`,
     mem: `100 * (1 - node_memory_MemAvailable_bytes${NODE} / node_memory_MemTotal_bytes${NODE})`,
-    read: `sum by (instance) (rate(node_disk_read_bytes_total${NODE}[1m])) / 1048576`,
-    write: `sum by (instance) (rate(node_disk_written_bytes_total${NODE}[1m])) / 1048576`,
-    busy: `100 * avg by (instance) (rate(node_disk_io_time_seconds_total${NODE}[1m]))`,
-    queue: `sum by (instance) (node_disk_io_now${NODE})`,
+    read: volumeRate('nread'),
+    write: volumeRate('nwritten'),
+    busy: `100 * avg by (instance) (rate(node_disk_io_time_seconds_total${DISKS}[1m]))`,
+    queue: `sum by (instance) (node_disk_io_now${DISKS})`,
     load: `node_load1${NODE}`,
     arc: `node_zfs_arc_size${NODE_ARC} / 1073741824`,
     arcMax: `node_zfs_arc_c${NODE_ARC} / 1073741824`,
@@ -68,7 +74,8 @@ const RQ = {
     memTotal: `node_memory_MemTotal_bytes${NODE} / 1073741824`,
 };
 const IQ = {
-    pools: 'node_zfs_zpool_state{instance=~".*:9100"} == 1',
+    // "$import" is the temporary entry of a running "zpool import" scan, not a pool
+    pools: 'node_zfs_zpool_state{instance=~".*:9100",zpool!~"[$].*"} == 1',
     // inventory counters written by the backend into node_exporter's textfile collector (topstor_volumes{type},
     // topstor_users, topstor_groups); until they exist the page keeps using the etcd summary endpoint
     inv: 'max by (__name__, type) ({__name__=~"topstor_(volumes|users|groups)"})',
@@ -533,7 +540,7 @@ const QServicePerformance = () => {
                                 <SeriesChart
                                     title="Throughput: Read vs Write"
                                     icon={<Activity size={16} />}
-                                    unit="MB/s"
+                                    unit="MB/s on the volumes"
                                     lines={[line('Read', '#495BE2', 'read', 'sum'), line('Write', '#C77A12', 'write', 'sum')]}
                                 />
                                 <SeriesChart
@@ -566,7 +573,7 @@ const QServicePerformance = () => {
                                 <SeriesChart
                                     title="Load and Queue Depth"
                                     icon={<Gauge size={16} />}
-                                    unit="load1 / I/Os in flight"
+                                    unit="load1 / disk I/Os in flight"
                                     lines={[line('Load', '#495BE2', 'load', 'avg'), line('Queue', '#C77A12', 'queue', 'sum')]}
                                 />
                             </div>
@@ -581,8 +588,8 @@ const QServicePerformance = () => {
                                                 <th className="py-1 pr-3">CPU %</th>
                                                 <th className="py-1 pr-3">Mem %</th>
                                                 <th className="py-1 pr-3">Disk busy %</th>
-                                                <th className="py-1 pr-3">Read MB/s</th>
-                                                <th className="py-1 pr-3">Write MB/s</th>
+                                                <th className="py-1 pr-3">Volume read MB/s</th>
+                                                <th className="py-1 pr-3">Volume write MB/s</th>
                                                 <th className="py-1 pr-3">ARC GB</th>
                                                 <th className="py-1">Hit %</th>
                                             </tr>
