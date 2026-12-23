@@ -34,18 +34,13 @@ const PoolCard = ({
         redundancyColor = "text-rose-500";
     } else {
         let balanced = ", balanced";
-        for (const raidId of raids) {
-            const raidData = allRaids[raidId];
-            if (raidData?.missingdisks?.[0] != 0) {
-                redundancyColor = "text-rose-500";
-                balanced = ", missing disks";
-                break;
-            }
-            if (raidData?.raidrank?.[0] < 0) {
-                redundancyColor = "text-amber-500";
-                balanced = ", not balanced";
-                break;
-            }
+        // a missing disk in ANY raid of the pool wins over "not balanced", whatever the order of the raids
+        if (raids.some(r => allRaids[r]?.missingdisks?.[0] != 0)) {
+            redundancyColor = "text-rose-500";
+            balanced = ", missing disks";
+        } else if (raids.some(r => allRaids[r]?.raidrank?.[0] < 0)) {
+            redundancyColor = "text-amber-500";
+            balanced = ", not balanced";
         }
         redundancyText = redundancyText + balanced;
     }
